@@ -18,6 +18,11 @@ from numpyro import handlers
 from uberMS import fitutils
 from uberMS.priors import sample_specextras
 
+# the defaults of Y and alpha_mlt are ThePayne's
+specNN = pytest.importorskip('Payne.jax.specNN')
+if not hasattr(specNN, 'ALPHA_MLT_DEFAULT'):
+    pytest.skip('needs a ThePayne with the CWC v3.0 spectral models', allow_module_level=True)
+
 
 CALLS = []
 
