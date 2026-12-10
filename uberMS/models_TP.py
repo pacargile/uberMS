@@ -96,9 +96,10 @@ def model_specphot(
     else:
         sample_i['vmic'] = 1.0
 
-    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0), sampled
-    # only if the user set a prior, otherwise ThePayne's defaults apply
-    extras = sample_specextras(priors,specextras)
+    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0): the user's
+    # prior, else deterministic at ThePayne's defaults (Y from the surface
+    # [Fe/H] and [a/Fe] through the enrichment law)
+    extras = sample_specextras(priors,specextras,sample_i['[Fe/H]'],sample_i['[a/Fe]'])
 
     # handle various lsf cases
     if 'lsf_array' in priors.keys():
@@ -234,9 +235,10 @@ def model_spec(
     else:
         sample_i['vmic'] = 1.0
 
-    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0), sampled
-    # only if the user set a prior, otherwise ThePayne's defaults apply
-    extras = sample_specextras(priors,specextras)
+    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0): the user's
+    # prior, else deterministic at ThePayne's defaults (Y from the surface
+    # [Fe/H] and [a/Fe] through the enrichment law)
+    extras = sample_specextras(priors,specextras,sample_i['[Fe/H]'],sample_i['[a/Fe]'])
 
     # handle various lsf cases
     if 'lsf_array' in priors.keys():

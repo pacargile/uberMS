@@ -30,9 +30,10 @@ def avrv_spec_layout(nntype):
 # Labels a spectral NN can take beyond Teff, log(g), [Fe/H], [a/Fe], and
 # vmic, which ThePayne's genspec takes as keywords (GM.specextrapars lists
 # the ones the loaded NN responds to; the CWC v3.0 FlxEm NNs take both).
-# They are uberMS parameters of the same name, sampled only when the user
-# sets a prior; otherwise ThePayne's defaults apply (alpha_mlt = 2.03, Y
-# from [Fe/H] and [a/Fe] through the enrichment law of the isochrones).
+# They are uberMS parameters of the same name: with a user prior, or else
+# deterministic at ThePayne's defaults (the mixing length of the isochrones,
+# and Y from [Fe/H] and [a/Fe] through their enrichment law; see
+# priors.sample_specextras).
 # keyword / parameter -> name of the label in the NN file's input_ranges
 SPECEXTRAS = {'Y': 'y', 'alpha_mlt': 'mlt'}
 
@@ -95,7 +96,7 @@ def predict_spec(
     extras : {'Y': ..., 'alpha_mlt': ...}, labels some NNs take besides
       the ones above (CWC v3.0), passed to genspec as keywords. Give only
       keywords the NN responds to (spec_extras); one left out takes
-      ThePayne's default.
+      ThePayne's default (the models pass both, see priors.sample_specextras).
     """
     extras = dict(extras or {})
     specpars = list(labels) + [vrad,vstar,vmic,lsf]
@@ -217,7 +218,9 @@ def specsetup_shared(priors, specmetas=[], anyfluxed=False, isochrone=False, ver
     them is an extra factor in the model rather than its sampling range,
     so the defaults are not narrowed and the NN range is only reported.
     vmic is sampled in both cases. The extra labels of a NN (SPECEXTRAS: Y
-    and alpha_mlt) are sampled only with a user prior, which is checked.
+    and alpha_mlt) are deterministic without a user prior; a user prior
+    is checked against the range in the NN file, and a Y prior around the
+    enrichment law, ['enrichment','normal',sigma], is bounded by it.
 
     The NN range is a box around the training grid, which is not a box
     itself (e.g. the lowest log(g) of the CWC grid rises with Teff), so
@@ -271,12 +274,24 @@ def specsetup_shared(priors, specmetas=[], anyfluxed=False, isochrone=False, ver
               'predictions outside of it are extrapolated by the NN, set priors on '
               'these parameters to restrict them')
 
-    # extra labels of the NNs, sampled only if the user set a prior
+    # extra labels of the NNs, deterministic unless the user set a prior
     for parname,lab in SPECEXTRAS.items():
         if (lab not in ranges.keys()) or (parname not in priors.keys()):
             continue
         lo,hi = ranges[lab]
-        supp = _prior_support(priors[parname])
+        prior = priors[parname]
+        if (prior[0] == 'enrichment') and (len(prior) > 2) and (prior[1] == 'normal'):
+            # Y around the enrichment law: bounded by the NN range unless
+            # the user gave bounds, which are checked like any other
+            if len(prior) < 4:
+                priors[parname] = list(prior) + [[lo,hi]]
+                if verbose:
+                    print(f'[uberMS] ... {parname} bounded by the spectral NN '
+                          f'range: [{lo:.4g}, {hi:.4g}]')
+                continue
+            supp = (float(prior[3][0]),float(prior[3][1]))
+        else:
+            supp = _prior_support(prior)
         if (supp is not None) and ((supp[0] < lo) or (supp[1] > hi)):
             print(f'[uberMS] WARNING: prior on {parname} extends outside of '
                   f'the spectral NN range [{lo:.4g}, {hi:.4g}]')

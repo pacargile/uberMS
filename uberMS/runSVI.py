@@ -86,7 +86,7 @@ class sviMS(object):
             self.specNN_labels = GM.PP.modpars
             self.genspecfn = jit(GM.genspec)
             # labels the NN takes as genspec keywords (['Y','alpha_mlt']
-            # for CWC v3.0), sampled if the user sets a prior on them
+            # for CWC v3.0); see priors.sample_specextras
             self.specextras = spec_extras(GM,avrv=avrv_spec_layout(self.sNNtype))
             # tags of the loaded NN
             self.scwcversion = getattr(GM,'scwcversion',self.scwcversion)
@@ -409,7 +409,7 @@ class sviTP(object):
             self.specNN_labels = GM.PP.modpars
             self.genspecfn = jit(GM.genspec)
             # labels the NN takes as genspec keywords (['Y','alpha_mlt']
-            # for CWC v3.0), sampled if the user sets a prior on them
+            # for CWC v3.0); see priors.sample_specextras
             self.specextras = spec_extras(GM,avrv=avrv_spec_layout(self.sNNtype))
             # tags of the loaded NN
             self.scwcversion = getattr(GM,'scwcversion',self.scwcversion)

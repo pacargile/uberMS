@@ -237,17 +237,37 @@ What changes in a fit with a v3.0 NN:
 | Parameter | Without a prior | Notes |
 |---|---|---|
 | `vmic` | uniform 0.5-3.0 km/s | now a free parameter (the v2.0 NNs ignore it); `['Bruntt2012','fixed']` or `['Bruntt2012','normal']` ties it to Teff and log(g) |
-| `Y` | not a parameter; ThePayne uses Y = 0.2495 + 1.32 Z | helium mass fraction, NN range 0.08-0.40 |
-| `alpha_mlt` | not a parameter; ThePayne uses 2.03 | mixing length, NN range 1.0-3.0 |
+| `Y` | deterministic: the enrichment law of the isochrones, `['enrichment','fixed']` | helium mass fraction, NN range 0.08-0.40 |
+| `alpha_mlt` | deterministic: 2.03, the mixing length of the isochrones | mixing length, NN range 1.0-3.0 |
 
-`Y` and `alpha_mlt` become parameters of the fit when you give them a prior,
-e.g. `'Y': ['tnormal', [0.27, 0.02, 0.2, 0.35]]` or
-`'alpha_mlt': ['fixed', 1.8]`. Without one they are not sampled and do not
-appear in the output: ThePayne then uses the mixing length of the isochrones
-and the helium abundance that follows from [Fe/H] and [a/Fe] through the
-enrichment law of the isochrones (Y = 0.27 at solar composition, 0.250 at
-[Fe/H] = -3; `Payne.jax.specNN.default_helium`). In the MIST fitters this
-default follows the surface [Fe/H] and [a/Fe] of the star.
+Both are in the output of every fit with a v3.0 NN. Without a prior they
+are not free:
+
+- `Y` follows from the star's surface [Fe/H] and [a/Fe] through the
+  enrichment law of the isochrones, Y = Y_P + 1.32 Z, with Y = 0.2735 at
+  solar composition (Y_P = 0.2531; Y = 0.253 at [Fe/H] = -3 and 0.312 at
+  [Fe/H] = +0.5). In the MIST fitters these are the surface abundances the
+  isochrone predicts.
+- `alpha_mlt` is 2.03.
+
+The law and both numbers are ThePayne's (`default_helium`, `Y_SOLAR`, `DYDZ`
+and `ALPHA_MLT_DEFAULT` in `Payne.jax.specNN`). uberMS reads them from
+there, so a change in ThePayne changes the uberMS defaults, and the values
+used are recorded with the samples.
+
+Each takes any of the usual priors instead:
+
+```python
+'Y': ['fixed', 0.27]                         # a constant
+'Y': ['tnormal', [0.27, 0.02, 0.2, 0.35]]    # free, independent of [Fe/H]
+'Y': ['enrichment', 'normal', 0.01]          # free, a normal of width 0.01 around the law
+'alpha_mlt': ['uniform', [1.5, 2.5]]
+```
+
+The ranges of `Y` and `alpha_mlt` are read from the NN file
+(`input_ranges`). A prior that extends outside them gives a warning, and the
+`'normal'` enrichment prior is truncated to the file's range of `Y` (or to
+your own bounds, `['enrichment', 'normal', 0.01, [0.2, 0.35]]`).
 
 Both change the spectrum by only a few tenths of a percent over their whole
 range, about the size of the emulator error, and are degenerate with log(g)

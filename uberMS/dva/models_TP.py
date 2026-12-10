@@ -139,11 +139,12 @@ def model_specphot(
     else:
         sample_i['vmic'] = numpyro.deterministic('vmic',1.0)
 
-    # extra labels of the spectral NNs (Y, alpha_mlt for CWC v3.0), sampled
-    # only if the user set a prior, otherwise ThePayne's defaults apply. The
-    # star has one value of each; a NN only gets the labels it takes
+    # extra labels of the spectral NNs (Y, alpha_mlt for CWC v3.0): the
+    # user's prior, else deterministic at ThePayne's defaults. The star has
+    # one value of each; a NN only gets the labels it takes
     extras = sample_specextras(
-        priors,list(dict.fromkeys(x for ex in specextras for x in ex)))
+        priors,list(dict.fromkeys(x for ex in specextras for x in ex)),
+        sample_i['[Fe/H]'],sample_i['[a/Fe]'])
 
     # fluxed spectra share the radius, distance, and extinction
     if anyfluxed:
@@ -296,11 +297,12 @@ def model_spec(
     else:
         sample_i['vmic'] = numpyro.deterministic('vmic',1.0)
 
-    # extra labels of the spectral NNs (Y, alpha_mlt for CWC v3.0), sampled
-    # only if the user set a prior, otherwise ThePayne's defaults apply. The
-    # star has one value of each; a NN only gets the labels it takes
+    # extra labels of the spectral NNs (Y, alpha_mlt for CWC v3.0): the
+    # user's prior, else deterministic at ThePayne's defaults. The star has
+    # one value of each; a NN only gets the labels it takes
     extras = sample_specextras(
-        priors,list(dict.fromkeys(x for ex in specextras for x in ex)))
+        priors,list(dict.fromkeys(x for ex in specextras for x in ex)),
+        sample_i['[Fe/H]'],sample_i['[a/Fe]'])
 
     # fluxed spectra share the radius, distance, and extinction
     if anyfluxed:

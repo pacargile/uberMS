@@ -380,7 +380,7 @@ class sviTP(object):
                 nnversion=self.snnversion[ii],
                 setup=self.ssetup[ii])
             # labels this NN takes as genspec keywords (['Y','alpha_mlt']
-            # for CWC v3.0, [] for v2.0), sampled if the user sets a prior
+            # for CWC v3.0, [] for v2.0); see priors.sample_specextras
             self.specextras.append(
                 spec_extras(GM,avrv=avrv_spec_layout(self.sNNtype[ii])))
             # tags of the loaded NN

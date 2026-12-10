@@ -59,15 +59,38 @@ def defaultprior(parname):
     if parname == "logrjitter":
         return numpyro.deterministic("logrjitter",0.0)
 
-def sample_specextras(priors, specextras):
+def sample_specextras(priors, specextras, feh, afe):
     """
-    Sample the extra labels the spectral NN(s) take (specextras, e.g.
-    ['Y', 'alpha_mlt'] for CWC v3.0) that the user set a prior on. Returns
-    {name: value} for those only: a label without a prior is not a
-    parameter of the fit, and ThePayne uses its default (alpha_mlt = 2.03,
-    Y from [Fe/H] and [a/Fe] through the enrichment law of the isochrones).
+    The extra labels the spectral NN(s) take (specextras, ['Y', 'alpha_mlt']
+    for CWC v3.0): the helium mass fraction and the mixing length. Returns
+    {name: value}, passed to ThePayne's genspec as keywords.
+
+    Each takes any user prior. Without one it is deterministic, at
+    ThePayne's default, and recorded with the samples:
+
+    Y          the enrichment law of the isochrones, Y = Y_P + dY/dZ Z, at
+               the surface [Fe/H] and [a/Fe] of the star (feh, afe). This is
+               the prior ['enrichment','fixed']; ['enrichment','normal',sigma]
+               samples Y from a normal of width sigma around the law, within
+               the range of Y the spectral NN was trained on (read from the
+               NN file by fitutils.specsetup_shared), or within [low, high]
+               given as ['enrichment','normal',sigma,[low,high]].
+    alpha_mlt  the mixing length of the isochrones.
+
+    The law and both numbers are ThePayne's (Payne.jax.specNN.default_helium,
+    Y_SOLAR, DYDZ, ALPHA_MLT_DEFAULT), so uberMS follows a change there.
     """
-    return {pp:determineprior(pp,priors[pp]) for pp in specextras if pp in priors.keys()}
+    out = {}
+    for pp in specextras:
+        if pp == 'Y':
+            out[pp] = determineprior(pp,priors.get(pp,['enrichment','fixed']),feh,afe)
+        elif pp in priors.keys():
+            out[pp] = determineprior(pp,priors[pp])
+        elif pp == 'alpha_mlt':
+            from Payne.jax.specNN import ALPHA_MLT_DEFAULT
+            out[pp] = numpyro.deterministic(pp,ALPHA_MLT_DEFAULT)
+        # a label uberMS has no default for is left to ThePayne
+    return out
 
 
 def determineprior(parname,priorinfo,*args):
@@ -131,6 +154,28 @@ def determineprior(parname,priorinfo,*args):
                 return numpyro.sample(parname,distfn.TruncatedDistribution(
                     distfn.Normal(loc=vmic_pred,scale=0.1),
                     low=0.5,high=3.0))
+
+    if (parname == 'Y') and (priorinfo[0] == 'enrichment'):
+        # helium from the enrichment law of the isochrones at [Fe/H], [a/Fe],
+        # passed in as args[0], args[1]
+        from Payne.jax.specNN import default_helium
+        if len(args) < 2:
+            raise ValueError("enrichment prior on Y requires [Fe/H] and [a/Fe]")
+        Y_pred = default_helium(args[0],args[1])
+        mode = priorinfo[1] if len(priorinfo) > 1 else 'fixed'
+        if mode == 'fixed':
+            return numpyro.deterministic(parname,Y_pred)
+        if mode == 'normal':
+            if len(priorinfo) < 3:
+                raise ValueError(
+                    "enrichment prior on Y in 'normal' mode needs its width, "
+                    "e.g. ['enrichment','normal',0.01]")
+            # bounds: the range of the NN, filled in by specsetup_shared,
+            # or the user's; a mass fraction if the NN file has no range
+            low,high = priorinfo[3] if len(priorinfo) > 3 else (0.0,1.0)
+            return numpyro.sample(parname,distfn.TruncatedDistribution(
+                distfn.Normal(loc=Y_pred,scale=priorinfo[2]),low=low,high=high))
+        raise ValueError(f"enrichment prior on Y: mode must be 'fixed' or 'normal', got {mode!r}")
 
     if parname == 'log(R)':
         # check to see if user wants to use Boyajian2012

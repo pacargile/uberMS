@@ -84,22 +84,53 @@ def trace(fn):
     return handlers.trace(handlers.seed(fn, random.PRNGKey(0))).get_trace()
 
 
-def test_without_a_prior_nothing_is_sampled():
-    assert trace(lambda: sample_specextras({}, ['Y', 'alpha_mlt'])) == {}
-    assert handlers.seed(lambda: sample_specextras({}, ['Y', 'alpha_mlt']), random.PRNGKey(0))() == {}
+V3_EXTRAS = ['Y', 'alpha_mlt']
 
 
-def test_a_prior_makes_it_a_parameter():
+def test_defaults_are_deterministic_and_come_from_thepayne():
+    from Payne.jax import specNN
+    tr = trace(lambda: sample_specextras({}, V3_EXTRAS, -0.5, 0.2))
+    assert tr['Y']['type'] == 'deterministic' and tr['alpha_mlt']['type'] == 'deterministic'
+    assert float(tr['Y']['value']) == float(specNN.default_helium(-0.5, 0.2))
+    assert float(tr['alpha_mlt']['value']) == specNN.ALPHA_MLT_DEFAULT
+    # the law is anchored at the initial solar helium of the isochrones
+    tr = trace(lambda: sample_specextras({}, V3_EXTRAS, 0.0, 0.0))
+    assert float(tr['Y']['value']) == pytest.approx(specNN.Y_SOLAR) and specNN.Y_SOLAR == 0.2735
+    # and is lower for a metal-poor star
+    assert float(trace(lambda: sample_specextras({}, ['Y'], -2.0, 0.3))['Y']['value']) < 0.26
+
+
+def test_a_user_prior_replaces_the_default():
     def fn():
-        return sample_specextras({'Y': ['uniform', [0.2, 0.4]], 'alpha_mlt': ['fixed', 1.8]}, ['Y', 'alpha_mlt'])
+        return sample_specextras({'Y': ['uniform', [0.2, 0.4]], 'alpha_mlt': ['fixed', 1.8]}, V3_EXTRAS, 0.0, 0.0)
     tr = trace(fn)
     assert tr['Y']['type'] == 'sample' and 0.2 < float(tr['Y']['value']) < 0.4
     assert tr['alpha_mlt']['type'] == 'deterministic' and float(tr['alpha_mlt']['value']) == 1.8
     assert set(handlers.seed(fn, random.PRNGKey(0))()) == {'Y', 'alpha_mlt'}
+    tr = trace(lambda: sample_specextras({'Y': ['fixed', 0.27]}, V3_EXTRAS, -2.0, 0.3))
+    assert float(tr['Y']['value']) == 0.27
 
 
-def test_prior_on_a_label_the_nn_does_not_take(capsys):
-    assert trace(lambda: sample_specextras({'Y': ['uniform', [0.2, 0.4]]}, [])) == {}
+def test_enrichment_prior_modes():
+    from Payne.jax.specNN import default_helium
+    tr = trace(lambda: sample_specextras({'Y': ['enrichment', 'fixed']}, ['Y'], -1.0, 0.3))
+    assert float(tr['Y']['value']) == float(default_helium(-1.0, 0.3))
+    tr = trace(lambda: sample_specextras({'Y': ['enrichment', 'normal', 0.01]}, ['Y'], -1.0, 0.3))
+    assert tr['Y']['type'] == 'sample'
+    assert float(tr['Y']['fn'].base_dist.loc) == float(default_helium(-1.0, 0.3))
+    assert abs(float(tr['Y']['value']) - float(default_helium(-1.0, 0.3))) < 0.05
+    # bounds: a mass fraction unless given; specsetup_shared fills in the NN range
+    assert (float(tr['Y']['fn'].low), float(tr['Y']['fn'].high)) == (0.0, 1.0)
+    tr = trace(lambda: sample_specextras({'Y': ['enrichment', 'normal', 0.01, [0.2, 0.3]]}, ['Y'], -1.0, 0.3))
+    assert (float(tr['Y']['fn'].low), float(tr['Y']['fn'].high)) == pytest.approx((0.2, 0.3))
+    with pytest.raises(ValueError, match='needs its width'):
+        trace(lambda: sample_specextras({'Y': ['enrichment', 'normal']}, ['Y'], -1.0, 0.3))
+    with pytest.raises(ValueError, match='mode must be'):
+        trace(lambda: sample_specextras({'Y': ['enrichment', 'wide']}, ['Y'], -1.0, 0.3))
+
+
+def test_nn_without_the_labels_has_no_sites(capsys):
+    assert trace(lambda: sample_specextras({'Y': ['uniform', [0.2, 0.4]]}, [], 0.0, 0.0)) == {}
     fitutils.check_specextras({'Y': ['uniform', [0.2, 0.4]]}, [])
     assert 'prior on Y is not used' in capsys.readouterr().out
     fitutils.check_specextras({'Y': ['uniform', [0.2, 0.4]]}, [[], ['Y', 'alpha_mlt']])
@@ -115,6 +146,16 @@ def test_range_check_warns(capsys):
     assert 'prior on Y extends outside' in out and 'alpha_mlt' not in out
     # the default vmic prior is inside the NN range and is left alone
     assert 'vmic' not in priors
+    # Y around the enrichment law is bounded by the range in the NN file
+    priors = fitutils.specsetup_shared({'Y': ['enrichment', 'normal', 0.01]}, specmetas=[meta], verbose=False)
+    assert priors['Y'] == ['enrichment', 'normal', 0.01, [0.08, 0.40]]
+    assert capsys.readouterr().out == ''
+    # bounds the user gave are kept, and checked against the file
+    priors = fitutils.specsetup_shared({'Y': ['enrichment', 'normal', 0.01, [0.05, 0.3]]}, specmetas=[meta], verbose=False)
+    assert priors['Y'][3] == [0.05, 0.3] and 'prior on Y extends outside' in capsys.readouterr().out
+    # the fixed law has no bounds; no range in the file, no bounds added
+    assert fitutils.specsetup_shared({'Y': ['enrichment', 'fixed']}, specmetas=[meta], verbose=False)['Y'] == ['enrichment', 'fixed']
+    assert fitutils.specsetup_shared({'Y': ['enrichment', 'normal', 0.01]}, specmetas=[{}], verbose=False)['Y'] == ['enrichment', 'normal', 0.01]
     meta = {'input_ranges': json.dumps({'vmic': [1.0, 2.0]})}
     priors = fitutils.specsetup_shared({}, specmetas=[meta], isochrone=True, verbose=False)
     assert priors['vmic'] == ['uniform', [1.0, 2.0]]
@@ -145,8 +186,11 @@ def test_v3_file_matches_thepayne():
     direct = np.asarray(GM.genspec(pars, outwave=wave, modpoly=True, normalize=True, Y=0.35, alpha_mlt=1.5)[1])
     ours = np.asarray(fitutils.predict_spec(*args, avrv=True, extras={'Y': 0.35, 'alpha_mlt': 1.5}))
     np.testing.assert_array_equal(ours, direct)
-    # without extras: ThePayne's defaults
+    # ThePayne's defaults, left to it or passed explicitly as uberMS does
     default = np.asarray(fitutils.predict_spec(*args, avrv=True))
     np.testing.assert_array_equal(
         default, np.asarray(GM.genspec(pars, outwave=wave, modpoly=True, normalize=True)[1]))
+    values = handlers.seed(lambda: sample_specextras({}, ['Y', 'alpha_mlt'], LABELS[2], LABELS[3]), random.PRNGKey(0))()
+    explicit = np.asarray(fitutils.predict_spec(*args, avrv=True, extras=values))
+    np.testing.assert_allclose(explicit, default, rtol=1e-6, atol=0)
     assert not np.allclose(ours, default, rtol=1e-6, atol=0)

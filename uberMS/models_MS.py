@@ -151,10 +151,6 @@ def model_specphot(
     else:
         sample_i['vmic'] = 1.0
 
-    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0), sampled
-    # only if the user set a prior, otherwise ThePayne's defaults apply
-    extras = sample_specextras(priors,specextras)
-
     # check if user wants to turn off the surface abundance diffusion effects
     if diffbool:
         feh    = numpyro.deterministic('[Fe/H]',MISTdict['[Fe/H]'])
@@ -162,6 +158,11 @@ def model_specphot(
     else:
         feh    = numpyro.deterministic('[Fe/H]',MISTdict['initial_[Fe/H]'])
         afe    = numpyro.deterministic('[a/Fe]',MISTdict['initial_[a/Fe]'])
+
+    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0): the user's
+    # prior, else deterministic at ThePayne's defaults (Y from the surface
+    # [Fe/H] and [a/Fe] through the enrichment law)
+    extras = sample_specextras(priors,specextras,feh,afe)
         
 
     # check if user set prior on these latent variables
@@ -338,10 +339,6 @@ def model_spec(
     else:
         sample_i['vmic'] = 1.0
 
-    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0), sampled
-    # only if the user set a prior, otherwise ThePayne's defaults apply
-    extras = sample_specextras(priors,specextras)
-
     # check if user wants to turn off the surface abundance diffusion effects
     if diffbool:
         feh    = numpyro.deterministic('[Fe/H]',MISTdict['[Fe/H]'])
@@ -349,6 +346,11 @@ def model_spec(
     else:
         feh    = numpyro.deterministic('[Fe/H]',MISTdict['initial_[Fe/H]'])
         afe    = numpyro.deterministic('[a/Fe]',MISTdict['initial_[a/Fe]'])
+
+    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0): the user's
+    # prior, else deterministic at ThePayne's defaults (Y from the surface
+    # [Fe/H] and [a/Fe] through the enrichment law)
+    extras = sample_specextras(priors,specextras,feh,afe)
 
     # check if user set prior on these latent variables
     for parsample,parname in zip(
