@@ -6,6 +6,7 @@ from numpyro.contrib.control_flow import cond
 import jax.numpy as jnp
 
 from .priors import determineprior, defaultprior
+from ..priors import sample_specextras
 from ..fitutils import predict_spec, pcterms_from_priors
 
 # define the model
@@ -38,6 +39,8 @@ def model_specphot(
     specmode = additionalinfo.get('specmode',['normalized']*nspec)
     specavrv = additionalinfo.get('specavrv',[False]*nspec)
     fluxscale = additionalinfo.get('fluxscale',[1.0]*nspec)
+    # extra labels each spectral NN takes (['Y','alpha_mlt'] for CWC v3.0)
+    specextras = additionalinfo.get('specextras',[[]]*nspec)
     anyfluxed = ('fluxed' in specmode)
     
     # define sampled parameters apply the user defined priors
@@ -136,6 +139,12 @@ def model_specphot(
     else:
         sample_i['vmic'] = numpyro.deterministic('vmic',1.0)
 
+    # extra labels of the spectral NNs (Y, alpha_mlt for CWC v3.0), sampled
+    # only if the user set a prior, otherwise ThePayne's defaults apply. The
+    # star has one value of each; a NN only gets the labels it takes
+    extras = sample_specextras(
+        priors,list(dict.fromkeys(x for ex in specextras for x in ex)))
+
     # fluxed spectra share the radius, distance, and extinction
     if anyfluxed:
         fluxpars = {kk:sample_i[kk] for kk in ['Av','Rv','dist']}
@@ -150,6 +159,7 @@ def model_specphot(
             sample_i['lsf_{}'.format(ii)],
             [sample_i[pp] for pp in pcterms[ii]],
             specmode=specmode[ii],avrv=specavrv[ii],fluxscale=fluxscale[ii],
+            extras={x:extras[x] for x in specextras[ii] if x in extras},
             **(fluxpars if specmode[ii] == 'fluxed' else {}))
 
         # sample in a jitter term for error in spectrum, in fluxed mode the
@@ -207,6 +217,8 @@ def model_spec(
     specmode = additionalinfo.get('specmode',['normalized']*nspec)
     specavrv = additionalinfo.get('specavrv',[False]*nspec)
     fluxscale = additionalinfo.get('fluxscale',[1.0]*nspec)
+    # extra labels each spectral NN takes (['Y','alpha_mlt'] for CWC v3.0)
+    specextras = additionalinfo.get('specextras',[[]]*nspec)
     anyfluxed = ('fluxed' in specmode)
     
     # define sampled parameters apply the user defined priors
@@ -284,6 +296,12 @@ def model_spec(
     else:
         sample_i['vmic'] = numpyro.deterministic('vmic',1.0)
 
+    # extra labels of the spectral NNs (Y, alpha_mlt for CWC v3.0), sampled
+    # only if the user set a prior, otherwise ThePayne's defaults apply. The
+    # star has one value of each; a NN only gets the labels it takes
+    extras = sample_specextras(
+        priors,list(dict.fromkeys(x for ex in specextras for x in ex)))
+
     # fluxed spectra share the radius, distance, and extinction
     if anyfluxed:
         fluxpars = {kk:sample_i[kk] for kk in ['Av','Rv','dist']}
@@ -298,6 +316,7 @@ def model_spec(
             sample_i['lsf_{}'.format(ii)],
             [sample_i[pp] for pp in pcterms[ii]],
             specmode=specmode[ii],avrv=specavrv[ii],fluxscale=fluxscale[ii],
+            extras={x:extras[x] for x in specextras[ii] if x in extras},
             **(fluxpars if specmode[ii] == 'fluxed' else {}))
 
         # sample in a jitter term for error in spectrum, in fluxed mode the

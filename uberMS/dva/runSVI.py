@@ -12,7 +12,7 @@ from optax import exponential_decay
 
 from misty.predict import GenModJax as GenMIST
 from Payne.jax.genmod import GenMod
-from ..fitutils import avrv_spec_layout, specsetup_spec, specsetup_shared, check_initpars
+from ..fitutils import avrv_spec_layout, spec_extras, check_specextras, spectags_header, specsetup_spec, specsetup_shared, check_initpars
 
 from datetime import datetime
 import sys,os
@@ -315,6 +315,15 @@ class sviTP(object):
         self.cwcversion = kwargs.get('cwcversion','v1.1')
         self.nnversion = kwargs.get('nnversion','v1')
 
+        # tags of the spectral NNs (cwcversion and nnversion above are the
+        # photometric NN's), one value for all spectra or a list with one per
+        # spectrum. With these, a specNN entry can be a directory in which
+        # the file cwc_{scwcversion}_{sNNtype}_{ssetup}_{snnversion}.h5 is
+        # looked up; with a file they are optional and checked against it
+        self.scwcversion = kwargs.get('scwcversion',None)
+        self.snnversion = kwargs.get('snnversion',None)
+        self.ssetup = kwargs.get('ssetup',None)
+
         # if user did not use the new specNN and photNN
         if self.sNNtype is None:
             self.sNNtype = self.NNtype
@@ -341,11 +350,19 @@ class sviTP(object):
             self.sNNtype = [self.sNNtype]*self.nspec
         if len(self.sNNtype) != self.nspec:
             raise ValueError(f'sNNtype has {len(self.sNNtype)} entries for {self.nspec} specNN')
+        for tag in ('scwcversion','snnversion','ssetup'):
+            val = getattr(self,tag)
+            if not isinstance(val,(list,tuple)):
+                val = [val]*self.nspec
+            if len(val) != self.nspec:
+                raise ValueError(f'{tag} has {len(val)} entries for {self.nspec} specNN')
+            setattr(self,tag,list(val))
 
         self.genspecfn = []
         self.vmic_bool = []
         self.specavrv = []
         self.specmeta = []
+        self.specextras = []
         for ii in range(self.nspec):
             # initialize prediction classes
             GM = GenMod()
@@ -358,7 +375,17 @@ class sviTP(object):
             GM._initspecnn(
                 nnpath=self.specNN[ii],
                 Cnnpath=contNN_i,
-                NNtype=self.sNNtype[ii])
+                NNtype=self.sNNtype[ii],
+                cwcversion=self.scwcversion[ii],
+                nnversion=self.snnversion[ii],
+                setup=self.ssetup[ii])
+            # labels this NN takes as genspec keywords (['Y','alpha_mlt']
+            # for CWC v3.0, [] for v2.0), sampled if the user sets a prior
+            self.specextras.append(
+                spec_extras(GM,avrv=avrv_spec_layout(self.sNNtype[ii])))
+            # tags of the loaded NN
+            self.scwcversion[ii] = getattr(GM,'scwcversion',self.scwcversion[ii])
+            self.snnversion[ii] = getattr(GM,'snnversion',self.snnversion[ii])
             genspecfn_i = jit(GM.genspec)
             self.genspecfn.append(genspecfn_i)
             specNN_labels = GM.PP.modpars
@@ -401,6 +428,9 @@ class sviTP(object):
                 else:
                     print('Cont NN {0}: {1}'.format(ii,self.contNN[ii]))
             print('Spec NN-types: {}'.format(self.sNNtype))
+            print('Spec NN tags (cwcversion, nnversion): {}'.format(
+                list(zip(self.scwcversion,self.snnversion))))
+            print('Spec NN extra labels: {}'.format(self.specextras))
             print('Phot NN: {}'.format(self.photNN))
             print('Phot NN-type: {}'.format(self.pNNtype))
 
@@ -525,6 +555,8 @@ class sviTP(object):
         modelkw['additionalinfo']['specmode'] = specmode
         modelkw['additionalinfo']['specavrv'] = self.specavrv
         modelkw['additionalinfo']['fluxscale'] = fluxscale
+        modelkw['additionalinfo']['specextras'] = self.specextras
+        check_specextras(priors,self.specextras)
 
         # check that the initial values are inside the prior volume, and
         # report every parameter that is not
@@ -575,6 +607,7 @@ class sviTP(object):
 
         # write posterior samples to an astropy table
         outtable = Table(posterior)
+        outtable.meta.update(spectags_header(self.scwcversion,self.snnversion))
 
         # write out the samples to a file
         outfile = indict['outfile']

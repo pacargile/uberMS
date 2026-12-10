@@ -6,7 +6,7 @@ from numpyro.contrib.control_flow import cond
 import jax.numpy as jnp
 from jax import lax
 
-from .priors import determineprior, defaultprior, photjitprior, latent_prior_dist
+from .priors import determineprior, defaultprior, photjitprior, latent_prior_dist, sample_specextras
 from .fitutils import predict_spec, pcterms_from_priors
 
 # define the model
@@ -40,6 +40,7 @@ def model_specphot(
     specmode = additionalinfo.get('specmode','normalized')
     specavrv = additionalinfo.get('specavrv',False)
     fluxscale = additionalinfo.get('fluxscale',1.0)
+    specextras = additionalinfo.get('specextras',[])
 
     # define sampled parameters apply the user defined priors
 
@@ -150,6 +151,10 @@ def model_specphot(
     else:
         sample_i['vmic'] = 1.0
 
+    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0), sampled
+    # only if the user set a prior, otherwise ThePayne's defaults apply
+    extras = sample_specextras(priors,specextras)
+
     # check if user wants to turn off the surface abundance diffusion effects
     if diffbool:
         feh    = numpyro.deterministic('[Fe/H]',MISTdict['[Fe/H]'])
@@ -186,7 +191,7 @@ def model_specphot(
         [sample_i[pp] for pp in pcterms],
         specmode=specmode,avrv=specavrv,
         Av=sample_i['Av'],Rv=sample_i['Rv'],logR=logr,dist=sample_i['dist'],
-        fluxscale=fluxscale)
+        fluxscale=fluxscale,extras=extras)
 
     # sample in a jitter term for error in spectrum, in fluxed mode the
     # jitter is a fraction of the model flux
@@ -247,6 +252,7 @@ def model_spec(
     specmode = additionalinfo.get('specmode','normalized')
     specavrv = additionalinfo.get('specavrv',False)
     fluxscale = additionalinfo.get('fluxscale',1.0)
+    specextras = additionalinfo.get('specextras',[])
 
     # define sampled parameters apply the user defined priors
 
@@ -332,6 +338,10 @@ def model_spec(
     else:
         sample_i['vmic'] = 1.0
 
+    # extra labels of the spectral NN (Y, alpha_mlt for CWC v3.0), sampled
+    # only if the user set a prior, otherwise ThePayne's defaults apply
+    extras = sample_specextras(priors,specextras)
+
     # check if user wants to turn off the surface abundance diffusion effects
     if diffbool:
         feh    = numpyro.deterministic('[Fe/H]',MISTdict['[Fe/H]'])
@@ -370,7 +380,8 @@ def model_spec(
         genspecfn,specwave,[teff,logg,feh,afe],
         sample_i['vrad'],sample_i['vstar'],sample_i['vmic'],sample_i['lsf'],
         [sample_i[pp] for pp in pcterms],
-        specmode=specmode,avrv=specavrv,fluxscale=fluxscale,**fluxpars)
+        specmode=specmode,avrv=specavrv,fluxscale=fluxscale,
+        extras=extras,**fluxpars)
 
     # sample in a jitter term for error in spectrum, in fluxed mode the
     # jitter is a fraction of the model flux

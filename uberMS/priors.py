@@ -59,6 +59,16 @@ def defaultprior(parname):
     if parname == "logrjitter":
         return numpyro.deterministic("logrjitter",0.0)
 
+def sample_specextras(priors, specextras):
+    """
+    Sample the extra labels the spectral NN(s) take (specextras, e.g.
+    ['Y', 'alpha_mlt'] for CWC v3.0) that the user set a prior on. Returns
+    {name: value} for those only: a label without a prior is not a
+    parameter of the fit, and ThePayne uses its default (alpha_mlt = 2.03,
+    Y from [Fe/H] and [a/Fe] through the enrichment law of the isochrones).
+    """
+    return {pp:determineprior(pp,priors[pp]) for pp in specextras if pp in priors.keys()}
+
 
 def determineprior(parname,priorinfo,*args):
     # advanced priors

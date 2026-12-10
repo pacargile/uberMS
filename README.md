@@ -205,6 +205,68 @@ parameters, `vstar`, and (for fluxed spectra) `Av`, `Rv`, `log(R)` and `dist`
 are shared by all spectra and the photometry. The default label priors are
 narrowed to the range covered by all of the FlxEm NNs in the fit.
 
+## CWC v3.0 spectral NNs
+
+The CWC v3.0 FlxEm NNs take three more labels than the v2.0 ones:
+microturbulence, the helium mass fraction Y, and the mixing length
+alpha_MLT. They also cover a wider range in [Fe/H] (-3.0 to 0.5) and
+[a/Fe] (-0.2 to 0.6). uberMS reads the labels from the NN file, so a v3.0
+file loads like any other FlxEm file and v2.0 files work as before. They
+need a ThePayne that supports them (uberMS raises an error otherwise).
+
+```python
+SVI = sviTP(specNN='/path/to/cwc_v3.0_FlxEm_APOGEE_R25000_15100-17000_v1.h5', sNNtype='FlxEm', ...)
+
+# or name the model by its tags and let ThePayne find the file in a directory
+SVI = sviTP(specNN='/path/to/specNN/', sNNtype='FlxEm',
+            scwcversion='v3.0', snnversion='v1', ssetup='APOGEE', ...)
+```
+
+`scwcversion`, `snnversion` and `ssetup` are the tags of the spectral NN
+(`cwcversion` and `nnversion` are those of the photometric NN). With a file
+they are optional, and a tag that disagrees with the file is an error. In a
+directory, exactly one file must match: give `scwcversion` when the directory
+holds v2.0 and v3.0 files, and `ssetup` as the full setup name or its start
+up to an underscore (`'DESI-B'`, not `'DESI'`). For
+`uberMS.dva.runSVI.sviTP` each can be a list with one entry per spectrum. The
+tags of the loaded NN are written to the header of the output table
+(`SCWCVER`, `SNNVER`).
+
+What changes in a fit with a v3.0 NN:
+
+| Parameter | Without a prior | Notes |
+|---|---|---|
+| `vmic` | uniform 0.5-3.0 km/s | now a free parameter (the v2.0 NNs ignore it); `['Bruntt2012','fixed']` or `['Bruntt2012','normal']` ties it to Teff and log(g) |
+| `Y` | not a parameter; ThePayne uses Y = 0.2495 + 1.32 Z | helium mass fraction, NN range 0.08-0.40 |
+| `alpha_mlt` | not a parameter; ThePayne uses 2.03 | mixing length, NN range 1.0-3.0 |
+
+`Y` and `alpha_mlt` become parameters of the fit when you give them a prior,
+e.g. `'Y': ['tnormal', [0.27, 0.02, 0.2, 0.35]]` or
+`'alpha_mlt': ['fixed', 1.8]`. Without one they are not sampled and do not
+appear in the output: ThePayne then uses the mixing length of the isochrones
+and the helium abundance that follows from [Fe/H] and [a/Fe] through the
+enrichment law of the isochrones (Y = 0.27 at solar composition, 0.250 at
+[Fe/H] = -3; `Payne.jax.specNN.default_helium`). In the MIST fitters this
+default follows the surface [Fe/H] and [a/Fe] of the star.
+
+Both change the spectrum by only a few tenths of a percent over their whole
+range, about the size of the emulator error, and are degenerate with log(g)
+and [Fe/H], so a free one should have an informative prior. A prior on one
+of them with a NN that does not take it gives a warning and is not used.
+
+The photometric NNs are still CWC v2.0. Photometry does not respond to
+`vmic`, `Y` or `alpha_mlt`, and a fit of a v3.0 spectrum with photometry
+combines two model grids.
+
+The NN range that uberMS checks priors against is a box around the training
+grid, but the grid is not a box: its lowest log(g) rises with Teff (about -1
+below 5000 K, 2.7 above 25,000 K). The NN extrapolates outside the grid
+without a warning.
+
+`Y` and `alpha_mlt` can be given priors in `sviMS`, `sviTP`, `nutsMS`,
+`nutsTP` and `uberMS.dva.runSVI.sviTP`, where a v2.0 and a v3.0 NN can be
+mixed (the star has one value of each, which only the v3.0 NN sees).
+
 ## 3D dust map prior on Av
 
 `Av` can be given a prior conditioned on `dist` from the 3D dust maps in the

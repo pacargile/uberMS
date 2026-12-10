@@ -9,7 +9,7 @@ import jax.numpy as jnp
 
 from misty.predict import GenModJax as GenMIST
 from Payne.jax.genmod import GenMod
-from .fitutils import avrv_spec_layout, specsetup, check_initpars, check_numpyro_init
+from .fitutils import avrv_spec_layout, spec_extras, check_specextras, spectags_header, specsetup, check_initpars, check_numpyro_init
 from .dustprior import dustprior_setup
 from .priors import logR_reparam_initpars
 from functools import partial
@@ -106,6 +106,14 @@ class nutsMS(object):
         self.cwcversion = kwargs.get('cwcversion','v1.1')
         self.nnversion = kwargs.get('nnversion','v1')
 
+        # tags of the spectral NN (cwcversion and nnversion above are the
+        # photometric NN's). With these, specNN can be a directory in which
+        # the file cwc_{scwcversion}_{sNNtype}_{ssetup}_{snnversion}.h5 is
+        # looked up; with a file they are optional and checked against it
+        self.scwcversion = kwargs.get('scwcversion',None)
+        self.snnversion = kwargs.get('snnversion',None)
+        self.ssetup = kwargs.get('ssetup',None)
+
         # if user did not use the new specNN and photNN
         if self.sNNtype is None:
             self.sNNtype = self.NNtype
@@ -126,12 +134,22 @@ class nutsMS(object):
             GM._initspecnn(
                 nnpath=self.specNN,
                 Cnnpath=self.contNN,
-                NNtype=self.sNNtype)
+                NNtype=self.sNNtype,
+                cwcversion=self.scwcversion,
+                nnversion=self.snnversion,
+                setup=self.ssetup)
             self.specNN_labels = GM.PP.modpars
             self.genspecfn = jit(GM.genspec)
+            # labels the NN takes as genspec keywords (['Y','alpha_mlt']
+            # for CWC v3.0), sampled if the user sets a prior on them
+            self.specextras = spec_extras(GM,avrv=avrv_spec_layout(self.sNNtype))
+            # tags of the loaded NN
+            self.scwcversion = getattr(GM,'scwcversion',self.scwcversion)
+            self.snnversion = getattr(GM,'snnversion',self.snnversion)
         else:
             self.specNN_labels = []
             self.genspecfn = None
+            self.specextras = []
 
         # check if spectral NN predicts F_lambda with Av/Rv inputs (e.g., FlxEm),
         # and grab its metadata (resolution, label ranges)
@@ -184,6 +202,10 @@ class nutsMS(object):
             print('[uberMS] Spec NN: {}'.format(self.specNN))
             print('[uberMS] Cont NN: {}'.format(self.contNN))
             print('[uberMS] Spec NN-type: {}'.format(self.sNNtype))
+            if self.scwcversion is not None:
+                print(f'[uberMS] Spec NN tags: cwcversion {self.scwcversion}, nnversion {self.snnversion}')
+            if len(self.specextras) > 0:
+                print(f'[uberMS] Spec NN extra labels: {self.specextras}')
             print('[uberMS] Phot NN: {}'.format(self.photNN))
             print('[uberMS] Phot NN-type: {}'.format(self.pNNtype))
             print('[uberMS] MIST NN: {}'.format(self.mistNN))
@@ -283,6 +305,8 @@ class nutsMS(object):
         modelkw['additionalinfo']['specmode'] = specmode
         modelkw['additionalinfo']['specavrv'] = self.specavrv
         modelkw['additionalinfo']['fluxscale'] = fluxscale
+        modelkw['additionalinfo']['specextras'] = self.specextras
+        check_specextras(priors,self.specextras)
 
         # check that the initial values are inside the prior volume, and
         # report every parameter that is not
@@ -310,6 +334,7 @@ class nutsMS(object):
 
         # write posterior samples to an astropy table
         outtable = Table(posterior)
+        outtable.meta.update(spectags_header(self.scwcversion,self.snnversion))
 
         # determine extra parameter from MIST
         extrapars = [x for x in self.MISTpars if x not in outtable.keys()]
@@ -368,6 +393,14 @@ class nutsTP(object):
         self.cwcversion = kwargs.get('cwcversion','v1.1')
         self.nnversion = kwargs.get('nnversion','v1')
 
+        # tags of the spectral NN (cwcversion and nnversion above are the
+        # photometric NN's). With these, specNN can be a directory in which
+        # the file cwc_{scwcversion}_{sNNtype}_{ssetup}_{snnversion}.h5 is
+        # looked up; with a file they are optional and checked against it
+        self.scwcversion = kwargs.get('scwcversion',None)
+        self.snnversion = kwargs.get('snnversion',None)
+        self.ssetup = kwargs.get('ssetup',None)
+
         # if user did not use the new specNN and photNN
         if self.sNNtype is None:
             self.sNNtype = self.NNtype
@@ -383,12 +416,22 @@ class nutsTP(object):
             GM._initspecnn(
                 nnpath=self.specNN,
                 Cnnpath=self.contNN,
-                NNtype=self.sNNtype)
+                NNtype=self.sNNtype,
+                cwcversion=self.scwcversion,
+                nnversion=self.snnversion,
+                setup=self.ssetup)
             self.specNN_labels = GM.PP.modpars
             self.genspecfn = jit(GM.genspec)
+            # labels the NN takes as genspec keywords (['Y','alpha_mlt']
+            # for CWC v3.0), sampled if the user sets a prior on them
+            self.specextras = spec_extras(GM,avrv=avrv_spec_layout(self.sNNtype))
+            # tags of the loaded NN
+            self.scwcversion = getattr(GM,'scwcversion',self.scwcversion)
+            self.snnversion = getattr(GM,'snnversion',self.snnversion)
         else:
             self.specNN_labels = []
             self.genspecfn = None
+            self.specextras = []
 
         # check if spectral NN predicts F_lambda with Av/Rv inputs (e.g., FlxEm),
         # and grab its metadata (resolution, label ranges)
@@ -420,6 +463,10 @@ class nutsTP(object):
             print(f'[uberMS] Spec NN labels: {self.specNN_labels}')
             print('[uberMS] Cont NN: {}'.format(self.contNN))
             print('[uberMS] Spec NN-type: {}'.format(self.sNNtype))
+            if self.scwcversion is not None:
+                print(f'[uberMS] Spec NN tags: cwcversion {self.scwcversion}, nnversion {self.snnversion}')
+            if len(self.specextras) > 0:
+                print(f'[uberMS] Spec NN extra labels: {self.specextras}')
             print('[uberMS] Phot NN: {}'.format(self.photNN))
             print('[uberMS] Phot NN-type: {}'.format(self.pNNtype))
 
@@ -514,6 +561,8 @@ class nutsTP(object):
         modelkw['additionalinfo']['specmode'] = specmode
         modelkw['additionalinfo']['specavrv'] = self.specavrv
         modelkw['additionalinfo']['fluxscale'] = fluxscale
+        modelkw['additionalinfo']['specextras'] = self.specextras
+        check_specextras(priors,self.specextras)
 
         # sample log(R) as log(R/dist) with dist, see
         # priors.sample_logR_reparam. Off by default for NUTS: the dense
@@ -550,6 +599,7 @@ class nutsTP(object):
         # write posterior samples to an astropy table
         posterior = mcmc.get_samples()
         outtable = Table(posterior)
+        outtable.meta.update(spectags_header(self.scwcversion,self.snnversion))
 
         # write out the samples to a file
         outfile = indict['outfile']
